@@ -1,0 +1,277 @@
+#+TITLE: Simulation of a Continuous Outcome Y with an Age X Genetics Interaction 
+#+PROPERTY: header-args:R :results value verbatim
+
+* Implementation
+
+** Initial setup and prototyping
+
+Firstly, assigning values to the variables, covariates and constants.
+
+These are the ground truth values for all codes.
+#+begin_src R :results output
+  n <- 1000 #sample size
+  beta_0 <- 5 #intercept
+  beta_G <- 2 # main effect of G
+  beta_Age <- 0.3 # main effect of Age
+  beta_C <- -3 # main effect of C
+  beta_GA <- 0.1 # interaction effect of Age*C
+  sigma <- 4 # residual SD
+   
+  # covariates
+  p_G <- 0.40 # prevalence of G = 1
+
+  p_C <- 0.25 #prevalence of C =1
+  age_mu <- 50 # mean Age
+  age_sd <- 12 # SD Age
+    
+#+end_src
+
+#+RESULTS:
+
+For reproducibility, a seed is used.
+
+#+begin_src R
+  set.seed(123)
+#+end_src
+
+#+RESULTS:
+
+Values for the covariates and the outcome of the interaction model are simulated.
+
+#+begin_src R :results output
+# Covariates
+G <- rbinom(n, 1, p_G) #binary exporsure
+C <- rbinom(n, 1, p_C) #binary covariate
+Age1 <- rnorm(n, mean = age_mu, sd = age_sd) # continuous age
+Age2 <- Age1 + runif(n,2,20) # the 2nd measurement age distribution
+
+# Outcome 1
+epsilon1 <- rnorm(n, 0, sigma) # noise term for the 1st measurement
+Y1 <- beta_0 + beta_G*G + beta_Age*Age1 + beta_C*C + beta_GA*Age1*G + epsilon1 # outcomes on the 1st measurement point. beta_GA*Age*G is the interaction term.
+
+# Y1 and Y2 will be correlated given G and Age due to shared epsilon1
+
+# Outcome 2
+epsilon2 <- rnorm(n, 0, sigma) # noise term for the 2nd measurement
+Y2 <- beta_0 + beta_G*G + beta_Age*Age2 + beta_C*C + beta_GA*Age2*G + epsilon1 + epsilon2 # outcome on the 2nd measurement.
+#+end_src
+
+#+RESULTS:
+
+I will create indicator variables to denote that Y2 is observed/not observed to model the case where repeated measurements
+are available for different subset of subjects. Or maybe it's just different groups grouped for the purpose of varying the
+proportion of longigudinal to the total sample size.
+
+#+begin_src R :results output
+RepSub1 <- rep(1, n)    # All the entries have 1st measurements 
+RepSub2 <- c(rep(0, n/2), rep(1,n/2)) # Half have 2nd measurements as well
+RepSub3 <- c(rep(0, n*3/4), rep(1, n/4)) # A quarter has 3rd measurements on top of 2nd measurements
+#+end_src
+
+#+RESULTS:
+
+And I make a dataframe for easy comparison.
+
+#+begin_src R :results output 
+Y21 <- (Y2-Y1)/(Age2-Age1) # Rate of change in the outcome
+sim_data <- data.frame(Y1, Y2, Y21, G, Age1, Age2, C, RepSub1, RepSub2, RepSub3) # a complete simulated dataset  
+#+end_src
+
+#+RESULTS:
+
+And I fit the same model to recover estimates.
+<<summary_for_interaction>>
+#+begin_src R :results output
+  model_int <- lm(Y1 ~ G * Age1 + C, data=sim_data) # regress only the outcome on the 1st measurement on genetic variant (G), age, gene by age interaction and covariates (C).
+summary(model_int)
+#+end_src
+
+#+RESULTS:
+#+begin_example
+
+Call:
+lm(formula = Y1 ~ G * Age1 + C, data = sim_data)
+
+Residuals:
+     Min       1Q   Median       3Q      Max 
+-12.8539  -2.5048  -0.1595   2.7515  13.8552 
+
+Coefficients:
+            Estimate Std. Error t value Pr(>|t|)    
+(Intercept)  3.68887    0.71216   5.180 2.69e-07 ***
+G            3.47613    1.10480   3.146  0.00170 ** 
+Age1         0.32824    0.01361  24.119  < 2e-16 ***
+C           -3.07765    0.29500 -10.433  < 2e-16 ***
+G:Age1       0.06596    0.02128   3.100  0.00199 ** 
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Residual standard error: 4.006 on 995 degrees of freedom
+Multiple R-squared:  0.6633,	Adjusted R-squared:  0.6619 
+F-statistic:   490 on 4 and 995 DF,  p-value: < 2.2e-16
+#+end_example
+
+I inspect the data.
+
+#+begin_src R :results output
+  head(sim_data)
+#+end_src
+
+#+RESULTS:
+:         Y1       Y2         Y21 G     Age1     Age2 C RepSub1 RepSub2 RepSub3
+: 1 13.69989 21.85734  1.09051563 0 38.05042 45.53077 0       1       0       0
+: 2 24.30547 25.47462  0.06881092 1 37.52054 54.51128 0       1       0       0
+: 3 17.11721 13.38702 -0.29404804 0 49.78424 62.46989 0       1       0       0
+: 4 21.22962 26.73197  0.33287987 1 48.41390 64.94344 1       1       0       0
+: 5 14.86069 19.49957  0.63608001 1 19.40789 26.70080 1       1       0       0
+: 6 21.84358 22.69029  0.18651992 0 62.48688 67.02642 0       1       0       0
+
+And I fit the marginal model to the data.
+
+#+begin_src R :results output
+model_mar <- lm(Y1 ~ G + C, data=sim_data) # Regress only the outcome on the 1st measurement on genetic variant and covariates.
+summary(model_mar)
+#+end_src
+
+#+RESULTS:
+#+begin_example
+
+Call:
+lm(formula = Y1 ~ G + C, data = sim_data)
+
+Residuals:
+     Min       1Q   Median       3Q      Max 
+-17.2476  -3.8441  -0.0615   4.0781  21.5454 
+
+Coefficients:
+            Estimate Std. Error t value Pr(>|t|)    
+(Intercept)  20.3139     0.2624  77.410  < 2e-16 ***
+G             6.7359     0.3816  17.653  < 2e-16 ***
+C            -3.1616     0.4339  -7.286 6.48e-13 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Residual standard error: 5.893 on 997 degrees of freedom
+Multiple R-squared:  0.2698,	Adjusted R-squared:  0.2683 
+F-statistic: 184.2 on 2 and 997 DF,  p-value: < 2.2e-16
+#+end_example
+
+And then I create simulated data for the change model.
+
+#+begin_src R :results output
+L2data = subset(sim_data, RepSub2 ==1) # subset patients with the 1st and 2nd measurements taken
+L3data = subset(sim_data, RepSub3 ==1) # subset patients with the 1st, 2nd and 3rd measurements taken
+#+end_src
+
+#+RESULTS:
+
+And I fit the change model.
+
+#+begin_src R :results output
+model_cha2 <- lm(Y21 ~ G + C, data = L2data)
+summary(model_cha2)
+model_cha3 <- lm(Y21 ~ G + C, data= L3data)
+summary(model_cha3)
+#+end_src
+
+#+RESULTS:
+#+begin_example
+
+Call:
+lm(formula = Y21 ~ G + C, data = L2data)
+
+Residuals:
+     Min       1Q   Median       3Q      Max 
+-2.87816 -0.27216 -0.00823  0.26511  2.69475 
+
+Coefficients:
+            Estimate Std. Error t value Pr(>|t|)    
+(Intercept)  0.29623    0.04062   7.292 1.21e-12 ***
+G            0.14473    0.05782   2.503   0.0126 *  
+C           -0.10927    0.06496  -1.682   0.0932 .  
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Residual standard error: 0.6304 on 497 degrees of freedom
+Multiple R-squared:  0.01936,	Adjusted R-squared:  0.01541 
+F-statistic: 4.905 on 2 and 497 DF,  p-value: 0.007772
+
+Call:
+lm(formula = Y21 ~ G + C, data = L3data)
+
+Residuals:
+     Min       1Q   Median       3Q      Max 
+-2.85386 -0.31027 -0.00468  0.26024  2.71904 
+
+Coefficients:
+            Estimate Std. Error t value Pr(>|t|)    
+(Intercept)  0.27194    0.06341   4.289 2.58e-05 ***
+G            0.22816    0.09288   2.456   0.0147 *  
+C           -0.10377    0.10475  -0.991   0.3228    
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Residual standard error: 0.7093 on 247 degrees of freedom
+Multiple R-squared:  0.02919,	Adjusted R-squared:  0.02133 
+F-statistic: 3.713 on 2 and 247 DF,  p-value: 0.02577
+#+end_example
+
+
+** Scenario 2 (Power vs time difference)
+
+The following is scenario 2 where power is calculated with varying time difference for the change model.
+
+#+begin_src R :results output
+  age_1 <- 40 # age at the baseline
+age_2_values <- seq(41, 100, by = 1) # age at the second measurement
+
+power_time <- numeric(length(age_2_values)) # Make an empty vector for saving power for each time difference value
+n_change <- n_total_constant * 0.15 # Using the same proportion as in the paper
+set.seed(126)
+
+for (a in seq_along(age_2_values)) {
+  age_2 <- age_2_values[a]
+  time_diff <- age_2 - age_1
+  pvals <- numeric(n_sim)
+  
+  for (j in 1:n_sim) {
+    
+    G_long <- rbinom(n_change, 1, 0.4) # genetic variant simulation
+    C_long <- rbinom(n_change, 1, 0.25) # covariate simulation
+    epsilon1 <- rnorm(n_change, 0, 4) # noise for baseline
+    epsilon2 <- rnorm(n_change, 0, 4) # noise for 2nd measurement
+    Y1 <- beta_0 + beta_G * G_long + beta_Age * age_1 + beta_C * C_long + beta_GA * G_long * age_1 + epsilon1 # baseline outcome
+    Y2 <- beta_0 + beta_G * G_long + beta_Age * age_2 + beta_C * C_long + beta_GA * G_long * age_2 + epsilon2 # 2nd measurement outcome
+    change_rate <- (Y2 - Y1) / time_diff 
+    df_change <- data.frame(Change = change_rate, G = G_long, C = C_long)
+    
+    model_cha <- lm(Change ~ G + C, data = df_change)
+    pvals[j] <- coef(summary(model_cha))["G", "Pr(>|t|)"]
+  }
+  
+  power_time[a] <- mean(pvals <= 0.05, na.rm = TRUE)
+}
+
+#+end_src
+
+#+RESULTS:
+: Error: object 'n_total_constant' not found
+: Error: object 'n_sim' not found
+
+<<power_vs_time_difference>>
+#+begin_src R :results graphics file :file ~/research_projects/simulation_study/figures/power_vs_time_difference.png :width 6 :height 4 :units in :res 300
+
+plot(
+  age_2_values - age_1, power_time, type = "l", lwd = 2, col = "blue", 
+  xlab = "Time Difference (years)", ylab = "Power",
+  main = "Power vs Time Difference (Longitudinal, f = 15%)"
+)
+
+abline(h = seq(0, 1, by=0.2), col = "gray", lty = 3)
+
+#+end_src
+#+ATTR_ORG: :width 900
+#+RESULTS:
+[[file:~/research_projects/simulation_study/figures/power_vs_time_difference.png]]
+
+
